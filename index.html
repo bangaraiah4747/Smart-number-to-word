@@ -3,7 +3,7 @@ body{margin:0;background:#f3f7f4;color:#193329;font-family:"Noto Sans Telugu","N
 </style></head><body><header><h1>Telugu Memory Code Finder</h1><div class="muted" style="color:#d7e9dd">Word ⇄ Number • Smart combinations • Master List</div></header><main>
 <nav class="tabs"><button class="tab active" data-page="search">Search</button><button class="tab" data-page="edit">Add / Edit</button><button class="tab" data-page="list">Master List</button><button class="tab" data-page="backup">Backup</button></nav>
 <section id="search"><div class="panel"><b>Word లేదా Number టైప్ చేయండి</b><input id="q" placeholder="కరుణాకర్ లేదా 4965 లేదా 123 24"><div class="muted">Space ఉంటే ప్రతి group విడిగా Search అవుతుంది. Number ఇస్తే అన్ని పొడవుల Master List matches, గుర్తుపెట్టుకునే పూర్తి combinations కనిపిస్తాయి.</div></div><div id="results"></div></section>
-<section id="edit" class="hidden"><div class="panel"><h3 id="formTitle">Add Word</h3><label>Word</label><input id="word" placeholder="పదం"><label>Number Code (editable)</label><input id="code" inputmode="numeric" placeholder="Code"><div id="formulaHint" class="muted"></div><button id="save">Confirm & Save</button> <button class="secondary" id="clear">Clear</button></div><div class="panel"><h3>Formula Mapping Settings</h3><p class="muted">మీ digit-letter mapping ఇక్కడ మార్చవచ్చు. Telugu ద్విత్వాక్షరాలు, సంయుక్తాక్షరాలు, గుణింతాలు, సున్నా ఒకే base consonant digit‌గా లెక్కించబడతాయి. Code పొడవుపై పరిమితి లేదు.</p><div id="maps"></div><button id="saveMap">Save Formula</button></div></section>
+<section id="edit" class="hidden"><div class="panel"><h3 id="formTitle">Add Word</h3><label>Word</label><input id="word" placeholder="పదం"><label>Number Code (editable)</label><input id="code" inputmode="numeric" placeholder="Code"><div id="formulaHint" class="muted"></div><div id="batchSuggestions"></div><button id="save">Confirm & Save</button> <button class="secondary" id="clear">Clear</button></div><div class="panel"><h3>Formula Mapping Settings</h3><p class="muted">మీ digit-letter mapping ఇక్కడ మార్చవచ్చు. Telugu ద్విత్వాక్షరాలు, సంయుక్తాక్షరాలు, గుణింతాలు, సున్నా ఒకే base consonant digit‌గా లెక్కించబడతాయి. Code పొడవుపై పరిమితి లేదు.</p><div id="maps"></div><button id="saveMap">Save Formula</button></div></section>
 <section id="list" class="hidden"><div class="panel"><input id="filter" placeholder="Master List search"><div id="items"></div></div></section>
 <section id="backup" class="hidden"><div class="panel"><h3>Backup / Restore</h3><button id="export">Download Backup</button><label class="secondary" style="display:inline-block;padding:10px;border-radius:9px">Restore Backup<input id="import" type="file" accept=".json" style="display:none"></label><p class="muted">డేటా ఈ ఫోన్‌లో సేవ్ అవుతుంది. Browser data clear చేయకండి; backup తీసుకోండి.</p></div></section>
 </main><script>
@@ -24,15 +24,73 @@ function generate(word){let out='',a=[...String(word).normalize('NFC')];for(let 
  }else if(telIndependent.test(ch)){let d=digitFor(ch);if(d)out+=d;while(i+1<a.length&&(telMarks.test(a[i+1])||anus.includes(a[i+1])))i++}
  }return out}
 function segmentOptions(num,pos){let out=[],seen=new Set();for(let end=pos+1;end<=num.length;end++){let code=num.slice(pos,end),matches=find(code);for(const m of matches){let key=m.word;if(!seen.has(key)){seen.add(key);out.push({code,word:m.word,kind:'word'});}}}out.push({code:num[pos],word:num[pos],kind:'digit'});return out}
-function allCombos(num){let out=[],seen=new Set();function walk(pos,parts){if(pos===num.length){let key=parts.map(x=>x.kind+':'+x.word+':'+x.code).join('|');if(!seen.has(key)){seen.add(key);out.push(parts);}return}for(const x of segmentOptions(num,pos))walk(pos+x.code.length,[...parts,x]);}walk(0,[]);return out}
+function allCombos(num){
+ let out=[],seen=new Set();
+ function walk(pos,parts,usedWords){
+  if(pos===num.length){
+   let key=parts.map(x=>x.kind+':'+(x.kind==='word'?String(x.word).normalize('NFC'):'')+':'+x.code).join('|');
+   if(!seen.has(key)){seen.add(key);out.push(parts);}
+   return;
+  }
+  for(const x of segmentOptions(num,pos)){
+   // Do not repeat the same Master List word inside one suggestion.
+   let wordKey=x.kind==='word'?String(x.word).normalize('NFC').toLocaleLowerCase():'';
+   if(wordKey && usedWords.has(wordKey)) continue;
+   let nextUsed=usedWords;
+   if(wordKey){nextUsed=new Set(usedWords);nextUsed.add(wordKey);}
+   walk(pos+x.code.length,[...parts,x],nextUsed);
+  }
+ }
+ walk(0,[],new Set());
+ return out;
+}
 function renderCombo(c){return c.map(x=>`<span class="pill">${x.kind==='word'?esc(x.word):'🔢 '+esc(x.code)} (${esc(x.code)})</span>`).join(' + ')}
 function oneNumber(n){let s='',ex=[...new Map(find(n).map(e=>[e.word,e])).values()];if(ex.length)s+=`<div class="group"><b>Direct Match ${esc(n)}</b><br>${ex.map(e=>`<span class="pill">${esc(e.word)}</span>`).join('')}</div>`;
  let matches=[];for(let i=0;i<n.length;i++)for(let j=i+1;j<=n.length;j++){let code=n.slice(i,j),m=[...new Map(find(code).map(e=>[e.word,e])).values()];if(m.length)matches.push({code,i,m})}if(matches.length)s+=`<div class="group"><b>All Master List Matches (అన్ని digit lengths)</b>`+matches.map(x=>`<div class="line"><span class="code">${x.code}</span> (స్థానం ${x.i+1}–${x.i+x.code.length}) — ${x.m.map(e=>esc(e.word)).join(' / ')}</div>`).join('')+`</div>`;
  let cs=allCombos(n);const wordLen=c=>c.filter(x=>x.kind==='word').reduce((t,x)=>t+[...x.word].length,0);cs.sort((a,b)=>wordLen(b)-wordLen(a) || b.filter(x=>x.kind==='word').length-a.filter(x=>x.kind==='word').length || a.length-b.length);let best=cs.filter(c=>c.every(x=>x.kind==='word'));if(best.length)s+=`<div class="group"><b>Best Memory Suggestions</b>`+best.slice(0,60).map(renderCombo).map(x=>`<div class="line">${x}</div>`).join('')+`</div>`;
  s+=`<div class="group"><b>All Possible Combinations (${cs.length})</b><div class="muted">పొడవైన పదాలకు మొదటి ప్రాధాన్యత • Duplicate combinations ఒక్కసారి మాత్రమే</div>`+cs.map(renderCombo).map(x=>`<div class="line">${x}</div>`).join('')+`</div>`;return s}
 function search(){let q=$('q').value.trim(),s='';if(!q){$('results').innerHTML='';return}if(/^[0-9 ]+$/.test(q)){q.split(/\s+/).filter(Boolean).forEach((n,i)=>s+=`<div class="panel"><h3>Group ${i+1}: <span class="code">${n}</span></h3>${oneNumber(n)}</div>`)}else{let ws=db.filter(e=>e.word.toLowerCase().includes(q.toLowerCase()));let exact=db.filter(e=>e.word.toLowerCase()===q.toLowerCase());let suggested=generate(q);s=`<div class="panel"><b>Word Matches</b>${ws.map(e=>`<div class="line">${esc(e.word)} — <span class="code">${e.code}</span></div>`).join('')||'<p class="muted">Word not found in Master List</p>'}</div><div class="panel"><b>Formula Suggested Code</b><h2 class="code">${exact.length?exact.map(e=>e.code).join(' / '):(suggested||'—')}</h2><span class="muted">${exact.length?'Master Listలో ఉన్న Code':'Telugu/English letter mapping ఆధారంగా'}</span></div>`}$('results').innerHTML=s}
-$('q').oninput=search;$('word').oninput=()=>{$('formulaHint').textContent='Formula suggestion: '+(generate($('word').value)||'—');if(!$('code').dataset.edited)$('code').value=generate($('word').value)};$('code').oninput=()=>$('code').dataset.edited='1';
-$('save').onclick=()=>{let raw=$('word').value.trim(),c=$('code').value.trim();if(!raw)return alert('Word ఇవ్వండి.');if(editing>=0){if(!/^[0-9]+$/.test(c))return alert('Number Code ఇవ్వండి.');db[editing]={word:raw,code:c};editing=-1}else{let words=raw.split(/\\s+/).filter(Boolean),added=0;for(const w of words){let code=words.length===1?c:generate(w);if(!/^[0-9]+$/.test(code))return alert('“'+w+'” పదానికి Code తయారు కాలేదు. దయచేసి ఒక్కో పదానికి Code ఇవ్వండి.');if(!db.some(x=>x.word===w&&x.code===code)){db.push({word:w,code});added++;}}if(!added){alert('ఈ పదాలు ఇప్పటికే Master Listలో ఉన్నాయి.');return;}}saveDB();$('word').value='';$('code').value='';delete $('code').dataset.edited;$('formTitle').textContent='Add Word';$('formulaHint').textContent='Saved '+(raw.split(/\\s+/).filter(Boolean).length)+' separate word(s) to Master List';renderList()};
+$('q').oninput=search;
+function renderBatch(){
+ let raw=$('word').value.trim(),words=raw.split(/\s+/).filter(Boolean),box=$('batchSuggestions');
+ if(editing>=0||!words.length){box.innerHTML='';$('save').style.display='';return}
+ $('save').style.display='none';
+ box.innerHTML='<div class="group"><b>ప్రతి పదాన్ని విడిగా Confirm / Delete చేయండి ('+words.length+')</b><div class="muted">Confirm చేస్తే ఆ పదం మాత్రమే Master Listలో చేరుతుంది. అవసరం లేని పదాన్ని Delete చేస్తే అది జాబితా నుంచి తొలగిపోతుంది.</div>'+
+ words.map((w,i)=>`<div class="line"><b>${i+1}. ${esc(w)}</b><label class="muted">Suggested Code (మార్చవచ్చు)</label><input inputmode="numeric" data-batch-code="${i}" value="${esc(generate(w))}"><div class="row"><button type="button" data-batch-save="${i}">Confirm</button><button type="button" class="danger" data-batch-delete="${i}">Delete</button></div></div>`).join('')+'</div>';
+}
+$('word').oninput=()=>{
+ let raw=$('word').value.trim();
+ if(editing>=0){$('formulaHint').textContent='';return}
+ if(raw){$('formulaHint').textContent='';renderBatch();return}
+ $('batchSuggestions').innerHTML='';$('save').style.display='';
+ $('formulaHint').textContent='Formula suggestion: —';
+ if(!$('code').dataset.edited)$('code').value='';
+};
+$('batchSuggestions').onclick=e=>{
+ let del=e.target.closest('[data-batch-delete]');
+ let b=e.target.closest('[data-batch-save]');
+ if(!del&&!b)return;
+ let i=Number((del||b).dataset[del?'batchDelete':'batchSave']);
+ let words=$('word').value.trim().split(/\s+/).filter(Boolean),w=words[i];
+ if(!w)return;
+ if(del){
+  words.splice(i,1);
+  $('word').value=words.join(' ');
+  renderBatch();
+  $('formulaHint').textContent='ఎంచుకున్న పదం తొలగించబడింది. మిగిలిన పదాలను Confirm చేయవచ్చు.';
+  return;
+ }
+ let inp=$('batchSuggestions').querySelector(`[data-batch-code="${i}"]`),code=inp?.value.trim()||'';
+ if(!/^[0-9]+$/.test(code)){alert('“'+w+'” పదానికి సరైన Number Code ఇవ్వండి.');return}
+ if(db.some(x=>x.word===w&&x.code===code)){alert('ఈ పదం మరియు Code ఇప్పటికే Master Listలో ఉన్నాయి.');return}
+ db.push({word:w,code});saveDB();
+ words.splice(i,1);$('word').value=words.join(' ');
+ if(words.length){renderBatch();$('formulaHint').textContent='పదం సేవ్ అయింది. మిగిలిన పదాలను Confirm లేదా Delete చేయండి.'}
+ else{$('batchSuggestions').innerHTML='';$('save').style.display='';$('formulaHint').textContent='అన్ని పదాలు పూర్తయ్యాయి.';$('code').value='';delete $('code').dataset.edited}
+ renderList();
+};
+$('code').oninput=()=>$('code').dataset.edited='1';
+$('save').onclick=()=>{let raw=$('word').value.trim(),c=$('code').value.trim();if(!raw)return alert('Word ఇవ్వండి.');if(editing>=0){if(!/^[0-9]+$/.test(c))return alert('Number Code ఇవ్వండి.');db[editing]={word:raw,code:c};editing=-1}else{let words=raw.split(/\s+/).filter(Boolean),added=0;for(const w of words){let code=words.length===1?c:generate(w);if(!/^[0-9]+$/.test(code))return alert('“'+w+'” పదానికి Code తయారు కాలేదు. దయచేసి ఒక్కో పదానికి Code ఇవ్వండి.');if(!db.some(x=>x.word===w&&x.code===code)){db.push({word:w,code});added++;}}if(!added){alert('ఈ పదాలు ఇప్పటికే Master Listలో ఉన్నాయి.');return;}}saveDB();$('word').value='';$('code').value='';delete $('code').dataset.edited;$('formTitle').textContent='Add Word';$('formulaHint').textContent='Saved '+(raw.split(/\s+/).filter(Boolean).length)+' separate word(s) to Master List';renderList()};
 $('clear').onclick=()=>{editing=-1;$('word').value='';$('code').value='';$('formTitle').textContent='Add Word';delete $('code').dataset.edited};
 function renderList(){let f=($('filter').value||'').toLowerCase(),a=db.filter(e=>e.word.toLowerCase().includes(f)||e.code.includes(f));$('items').innerHTML=`<p class="muted">${a.length} entries</p>`+a.map(e=>{let i=db.indexOf(e);return `<div class="row line"><div><b>${esc(e.word)}</b><div class="muted">${e.code}</div></div><div><button class="secondary" onclick="editItem(${i})">Edit</button> <button class="danger" onclick="delItem(${i})">Delete</button></div></div>`}).join('')}
 window.editItem=i=>{editing=i;$('word').value=db[i].word;$('code').value=db[i].code;$('formTitle').textContent='Edit Entry';document.querySelector('[data-page=edit]').click()};window.delItem=i=>{if(confirm('Delete this entry?')){db.splice(i,1);saveDB();renderList()}};$('filter').oninput=renderList;
